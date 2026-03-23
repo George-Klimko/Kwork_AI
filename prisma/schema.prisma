@@ -1,0 +1,145 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// ===========================================
+/// USER - Пользователь бота
+/// ===========================================
+model User {
+  id             Int       @id @default(autoincrement())
+  telegramId     BigInt    @unique
+  username       String?
+  firstName      String?
+  lastName       String?
+  languageCode   String    @default("ru")
+  kworkLogin     String?   // Зашифровано
+  kworkPassword  String?   // Зашифровано
+  kworkToken     String?   // API токен (зашифрован)
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  filters        Filter[]
+  sentProjects   SentProject[]
+  responseDrafts ResponseDraft[]
+
+  @@index([telegramId])
+  @@index([isActive])
+}
+
+/// ===========================================
+/// FILTER - Фильтр поиска заказов
+/// ===========================================
+model Filter {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String   // Название фильтра
+  description  String?
+  categories   String   // JSON array категорий [1, 2, 3]
+  keywordsAny  String?  // JSON array - любое из слов
+  keywordsAll  String?  // JSON array - все слова
+  excludeWords String?  // JSON array - исключить
+  budgetMin    Int?
+  budgetMax    Int?
+  language     String   @default("any") // any, ru, en
+  onlyNew      Boolean  @default(true)  // Только без откликов
+  isActive     Boolean  @default(true)
+  lastCheckAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+  @@index([isActive])
+  @@index([userId, isActive])
+}
+
+/// ===========================================
+/// PROJECT - Проект с биржи Kwork
+/// ===========================================
+model Project {
+  id            Int      @id @default(autoincrement())
+  kworkId       Int      @unique // ID проекта на Kwork
+  title         String
+  description   String
+  budget        Int?
+  budgetType    String   @default("fixed") // fixed, hourly
+  categoryId    Int
+  categoryName  String
+  customerLogin String?
+  customerRating Float?
+  responsesCount Int     @default(0)
+  viewsCount    Int      @default(0)
+  publishedAt   DateTime
+  url           String
+  createdAt     DateTime @default(now())
+
+  sentTo        SentProject[]
+
+  @@index([kworkId])
+  @@index([categoryId])
+  @@index([publishedAt])
+  @@index([budget])
+}
+
+/// ===========================================
+/// SENT_PROJECT - Отправленные проекты пользователям
+/// ===========================================
+model SentProject {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId Int
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  filterId  Int?
+  sentAt    DateTime @default(now())
+  isRead    Boolean  @default(false)
+  isResponded Boolean @default(false)
+
+  @@unique([userId, projectId])
+  @@index([userId, isRead])
+  @@index([projectId])
+}
+
+/// ===========================================
+/// RESPONSE_DRAFT - Черновики откликов (для Gemini)
+/// ===========================================
+model ResponseDraft {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId   Int?     // Может быть null для генерации без проекта
+  kworkId     Int?     // ID проекта на Kwork
+  content     String   // Текст отклика
+  messageId   BigInt   // ID сообщения в Telegram для редактирования
+  chatId      BigInt
+  variations  Int      @default(0) // Количество перегенераций
+  lastPrompt  String?  // Последний промпт для правок
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([messageId])
+  @@index([chatId])
+}
+
+/// ===========================================
+/// AUDIT_LOG - Лог действий
+/// ===========================================
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  action    String   // create_filter, delete_filter, generate_response, etc.
+  entityType String? // filter, project, response
+  entityId  Int?
+  details   String?  // JSON с деталями
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
